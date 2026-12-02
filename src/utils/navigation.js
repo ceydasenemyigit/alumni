@@ -22,13 +22,16 @@ function getNavigation(user, currentPath = '/') {
         { label: 'Job Moderation', href: '/admin/jobs', active: cleanPath.startsWith('/admin/jobs') },
         { label: 'Candidate Pipeline', href: '/admin/applications', active: cleanPath.startsWith('/admin/applications') },
         { label: 'Broadcasts', href: '/admin/announcements', active: cleanPath.startsWith('/admin/announcements') },
+        { label: '📧 Mail Test', href: '/admin/mail', active: cleanPath.startsWith('/admin/mail') },
+        { label: '🐙 Integrations', href: '/admin/integrations', active: cleanPath.startsWith('/admin/integrations') },
         { label: 'My Profile', href: '/profile', active: cleanPath.startsWith('/profile') || cleanPath === '/me' },
         { label: 'Swagger', href: '/api/swagger', active: cleanPath.startsWith('/api/swagger') }
       ];
 
       actionButtons = [
         { label: '🛡️ Admin Panel', href: '/admin', variant: 'primary', icon: '🛡️' },
-        { label: '+ Post Vacancy', href: '/jobs/new', variant: 'utility' },
+        { label: '📧 Mail Test', href: '/admin/mail', variant: 'utility' },
+        { label: '🐙 Integrations', href: '/admin/integrations', variant: 'utility' },
         { label: '👤 Profile', href: '/profile', variant: 'utility' }
       ];
 

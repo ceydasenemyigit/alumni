@@ -40,4 +40,15 @@ router.get('/announcements', adminController.getAnnouncements);
 router.post('/announcements', adminController.postCreateAnnouncement);
 router.post('/announcements/:id/delete', adminController.postDeleteAnnouncement);
 
+// Outbound Mailing & Mailtrap Test Console
+router.get('/mail', adminController.getMailConsole);
+router.post('/mail/test', adminController.postSendTestMail);
+router.post('/mail/verify', adminController.postVerifyMail);
+router.post('/mail/outbox/clear', adminController.postClearMailOutbox);
+
+// Outbound External Integrations Console (GitHub REST API + Service Hub)
+router.get('/integrations', adminController.getIntegrationsConsole);
+router.post('/integrations/github', adminController.postTestGitHubLookup);
+router.post('/integrations/github/clear-cache', adminController.postClearGitHubCache);
+
 module.exports = router;

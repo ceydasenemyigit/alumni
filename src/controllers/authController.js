@@ -1,9 +1,40 @@
+const crypto = require('crypto');
 const userModel = require('../models/userModel');
 const alumniProfileModel = require('../models/alumniProfileModel');
 const departmentModel = require('../models/departmentModel');
 const { generateToken } = require('../middlewares/authMiddleware');
+const mailService = require('../services/mailService');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const passwordResetTokens = new Map();
+
+function createPasswordResetToken(user) {
+  const token = crypto.randomBytes(24).toString('hex');
+  passwordResetTokens.set(token, {
+    userId: user.id,
+    email: user.email,
+    expiresAt: Date.now() + RESET_TOKEN_TTL_MS,
+    used: false
+  });
+  return token;
+}
+
+function getValidResetRecord(token) {
+  if (!token) return null;
+  const record = passwordResetTokens.get(String(token).trim());
+  if (!record || record.used || Date.now() > record.expiresAt) {
+    return null;
+  }
+  return record;
+}
+
+function buildBaseUrl(req) {
+  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, '');
+  const host = req.get && req.get('host');
+  if (host) return `${req.protocol || 'http'}://${host}`;
+  return `http://localhost:${process.env.PORT || 3000}`;
+}
 
 /**
  * AuthController - Handles user registration, login, logout and session state
@@ -162,6 +193,11 @@ exports.postRegister = async (req, res) => {
       res.setAuthCookie(token);
     }
 
+    // Dispatch non-blocking onboarding welcome email via Mailtrap / Outbound MailService
+    mailService.sendWelcomeEmail(newUser).catch((mailErr) => {
+      console.warn('Welcome email warning:', mailErr.message);
+    });
+
     // Redirect to profile with welcome flag
     res.redirect(`/users/${newUser.id}?registered=true`);
   } catch (err) {
@@ -221,10 +257,16 @@ exports.apiRegister = async (req, res) => {
       res.setAuthCookie(token);
     }
 
+    // Dispatch non-blocking onboarding welcome email via Mailtrap / Outbound MailService
+    mailService.sendWelcomeEmail(newUser).catch((mailErr) => {
+      console.warn('Welcome email warning:', mailErr.message);
+    });
+
     res.status(201).json({
       success: true,
-      message: 'Account registered successfully!',
+      message: 'Account registered successfully! A welcome email has been dispatched.',
       token,
+      mailDispatched: true,
       data: {
         user: newUser,
         profile: profile
@@ -250,6 +292,7 @@ exports.getLogin = (req, res) => {
     error: null,
     registered: req.query.registered === 'true',
     logged_out: req.query.logged_out === 'true',
+    password_reset: req.query.reset === 'true',
     redirect: req.query.redirect || ''
   });
 };
@@ -394,4 +437,239 @@ exports.apiMe = (req, res) => {
     success: true,
     user: req.user
   });
+};
+
+// --- Password Recovery & Reset Workflows (Web + REST API) ---
+
+// GET /forgot-password - Render Forgot Password page
+exports.getForgotPassword = (req, res) => {
+  res.render('auth/forgot-password', {
+    title: 'Forgot Password — Alumni Portal',
+    error: null,
+    success: null,
+    email: ''
+  });
+};
+
+// POST /forgot-password - Process forgot password request & dispatch reset link via Mailtrap
+exports.postForgotPassword = async (req, res) => {
+  const email = (req.body.email || '').trim().toLowerCase();
+
+  if (!email || !EMAIL_REGEX.test(email)) {
+    return res.status(400).render('auth/forgot-password', {
+      title: 'Forgot Password — Alumni Portal',
+      error: 'Please enter a valid email address.',
+      success: null,
+      email
+    });
+  }
+
+  try {
+    const user = await userModel.findByEmail(email);
+    if (user) {
+      const token = createPasswordResetToken(user);
+      const resetUrl = `${buildBaseUrl(req)}/reset-password/${token}`;
+      await mailService.sendPasswordResetEmail({
+        user,
+        resetUrl,
+        token,
+        expiresInMinutes: 30
+      });
+    }
+
+    return res.status(200).render('auth/forgot-password', {
+      title: 'Forgot Password — Alumni Portal',
+      error: null,
+      success: `If an account exists for ${email}, a password reset link has been sent to your email inbox (valid for 30 minutes).`,
+      email
+    });
+  } catch (err) {
+    return res.status(500).render('auth/forgot-password', {
+      title: 'Forgot Password — Alumni Portal',
+      error: 'Failed to process password reset request: ' + err.message,
+      success: null,
+      email
+    });
+  }
+};
+
+// GET /reset-password/:token - Render Reset Password form
+exports.getResetPassword = (req, res) => {
+  const { token } = req.params;
+  const record = getValidResetRecord(token);
+
+  if (!record) {
+    return res.status(400).render('auth/reset-password', {
+      title: 'Reset Password — Alumni Portal',
+      token,
+      validToken: false,
+      email: null,
+      error: 'This password reset link is invalid, expired, or has already been used. Please request a new one.'
+    });
+  }
+
+  return res.render('auth/reset-password', {
+    title: 'Reset Password — Alumni Portal',
+    token,
+    validToken: true,
+    email: record.email,
+    error: null
+  });
+};
+
+// POST /reset-password/:token - Apply new password & send confirmation email
+exports.postResetPassword = async (req, res) => {
+  const { token } = req.params;
+  const password = (req.body.password || '').trim();
+  const confirmPassword = (req.body.confirm_password || '').trim();
+  const record = getValidResetRecord(token);
+
+  if (!record) {
+    return res.status(400).render('auth/reset-password', {
+      title: 'Reset Password — Alumni Portal',
+      token,
+      validToken: false,
+      email: null,
+      error: 'This password reset link is invalid, expired, or has already been used.'
+    });
+  }
+
+  if (password.length < 6) {
+    return res.status(400).render('auth/reset-password', {
+      title: 'Reset Password — Alumni Portal',
+      token,
+      validToken: true,
+      email: record.email,
+      error: 'New password must be at least 6 characters long.'
+    });
+  }
+
+  if (password !== confirmPassword) {
+    return res.status(400).render('auth/reset-password', {
+      title: 'Reset Password — Alumni Portal',
+      token,
+      validToken: true,
+      email: record.email,
+      error: 'Passwords do not match. Please re-enter both fields.'
+    });
+  }
+
+  try {
+    const updatedUser = await userModel.updatePassword(record.userId, password);
+    record.used = true;
+
+    mailService.sendPasswordChangedEmail(updatedUser).catch((mailErr) => {
+      console.warn('Password changed email warning:', mailErr.message);
+    });
+
+    return res.redirect('/login?reset=true');
+  } catch (err) {
+    return res.status(err.status || 500).render('auth/reset-password', {
+      title: 'Reset Password — Alumni Portal',
+      token,
+      validToken: true,
+      email: record.email,
+      error: err.message
+    });
+  }
+};
+
+// POST /api/auth/forgot-password - REST API password reset trigger
+exports.apiForgotPassword = async (req, res) => {
+  const email = (req.body.email || '').trim().toLowerCase();
+
+  if (!email || !EMAIL_REGEX.test(email)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Validation Error',
+      message: 'A valid email address is required.'
+    });
+  }
+
+  try {
+    const user = await userModel.findByEmail(email);
+    let mailResult = null;
+    let resetToken = null;
+
+    if (user) {
+      resetToken = createPasswordResetToken(user);
+      const resetUrl = `${buildBaseUrl(req)}/reset-password/${resetToken}`;
+      mailResult = await mailService.sendPasswordResetEmail({
+        user,
+        resetUrl,
+        token: resetToken,
+        expiresInMinutes: 30
+      });
+    }
+
+    const payload = {
+      success: true,
+      message: `If an account exists for ${email}, a password reset email has been dispatched.`,
+      mailDispatched: Boolean(mailResult && mailResult.success)
+    };
+
+    // Expose token only in automated test mode to enable full reset-flow integration testing
+    if (process.env.NODE_ENV === 'test' && resetToken) {
+      payload.testResetToken = resetToken;
+    }
+
+    return res.status(200).json(payload);
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: 'Internal Server Error',
+      message: err.message
+    });
+  }
+};
+
+// POST /api/auth/reset-password (or /api/auth/reset-password/:token) - REST API password update
+exports.apiResetPassword = async (req, res) => {
+  const token = (req.params.token || req.body.token || '').trim();
+  const password = (req.body.password || '').trim();
+  const confirmPassword = req.body.confirm_password !== undefined ? String(req.body.confirm_password).trim() : password;
+
+  const record = getValidResetRecord(token);
+  if (!record) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid Token',
+      message: 'Password reset token is invalid, expired, or has already been used.'
+    });
+  }
+
+  if (password.length < 6) {
+    return res.status(400).json({
+      success: false,
+      error: 'Validation Error',
+      message: 'New password must be at least 6 characters long.'
+    });
+  }
+
+  if (password !== confirmPassword) {
+    return res.status(400).json({
+      success: false,
+      error: 'Validation Error',
+      message: 'Passwords do not match.'
+    });
+  }
+
+  try {
+    const updatedUser = await userModel.updatePassword(record.userId, password);
+    record.used = true;
+
+    const mailResult = await mailService.sendPasswordChangedEmail(updatedUser);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password has been reset successfully. A security confirmation email was sent.',
+      mailDispatched: Boolean(mailResult && mailResult.success)
+    });
+  } catch (err) {
+    return res.status(err.status || 500).json({
+      success: false,
+      error: 'Reset Password Error',
+      message: err.message
+    });
+  }
 };

@@ -1,3 +1,4 @@
+process.env.NODE_ENV = 'test';
 const http = require('http');
 const assert = require('assert');
 const app = require('./src/app');
@@ -1294,7 +1295,279 @@ async function runTests() {
       assert.strictEqual(resApiUpdateProfile.json.data.profile.current_title, 'Staff Architect');
       console.log('✓ PUT /api/me/profile: updates user identity and alumni profile metadata');
 
-      console.log('\n🎉 ALL 125+ TESTS PASSED SUCCESSFULLY! MVC, APIs, Relations, N:M Action Table, Migrations, Seeders, Logger, Guardians, Registration, Log In, Log Out, Auth Middleware, Admin Panel, Dynamic Role Navigation & User-Specific Workspaces Verified.\n');
+      // 17. Outbound Mailing Service & Mailtrap Integration (/api/mail/*)
+      console.log('\n--- 17. Outbound Mailing Service & Mailtrap Integration ---');
+
+      // 17.1. GET /api/mail/status - Mailtrap config telemetry (never leaks password)
+      const resMailStatus = await request({ path: '/api/mail/status' });
+      assert.strictEqual(resMailStatus.statusCode, 200);
+      assert.strictEqual(resMailStatus.json.success, true);
+      assert.strictEqual(resMailStatus.json.data.provider, 'Mailtrap');
+      assert.strictEqual(resMailStatus.json.data.host, 'sandbox.smtp.mailtrap.io');
+      assert.strictEqual(resMailStatus.json.data.port, 2525);
+      assert.strictEqual(resMailStatus.json.data.pass, undefined);
+      console.log('✓ GET /api/mail/status -> 200 JSON Mailtrap status verified (credentials safely hidden)');
+
+      // 17.2. GET /api/mail/verify - Connection verification endpoint
+      const resMailVerify = await request({ path: '/api/mail/verify' });
+      assert.strictEqual(resMailVerify.statusCode, 200);
+      assert.strictEqual(resMailVerify.json.success, true);
+      assert.strictEqual(resMailVerify.json.data.provider, 'Mailtrap');
+      console.log('✓ GET /api/mail/verify -> 200 JSON SMTP handshake status returned');
+
+      // 17.3. POST /api/mail/test - Validation rejects missing/invalid recipient
+      const resMailTestMissing = await request({
+        path: '/api/mail/test',
+        method: 'POST'
+      }, {});
+      assert.strictEqual(resMailTestMissing.statusCode, 400);
+      assert.strictEqual(resMailTestMissing.json.success, false);
+      console.log('✓ Validation: POST /api/mail/test rejects missing recipient email (400 Bad Request)');
+
+      const resMailTestInvalid = await request({
+        path: '/api/mail/test',
+        method: 'POST'
+      }, { to: 'not-an-email' });
+      assert.strictEqual(resMailTestInvalid.statusCode, 400);
+      assert.strictEqual(resMailTestInvalid.json.success, false);
+      console.log('✓ Validation: POST /api/mail/test rejects invalid email format (400 Bad Request)');
+
+      // 17.4. POST /api/mail/test - Dispatches test email cleanly
+      const resMailTestOk = await request({
+        path: '/api/mail/test',
+        method: 'POST'
+      }, {
+        to: 'inbox@alumni.istanbul.edu.tr',
+        subject: 'Mailtrap Verification Test',
+        message: 'Testing Mailtrap outbound service integration.'
+      });
+      assert.strictEqual(resMailTestOk.statusCode, 200);
+      assert.strictEqual(resMailTestOk.json.success, true);
+      assert.strictEqual(resMailTestOk.json.data.to, 'inbox@alumni.istanbul.edu.tr');
+      assert.strictEqual(resMailTestOk.json.data.provider, 'Mailtrap');
+      console.log('✓ POST /api/mail/test -> 200 JSON Test email dispatched via Mailtrap adapter');
+
+      // 17.5. GET /api/mail/outbox - Protected by ADMIN RBAC and verifies automated triggers
+      const resMailOutboxUnauth = await request({ path: '/api/mail/outbox' });
+      assert.strictEqual(resMailOutboxUnauth.statusCode, 401);
+
+      const resMailOutboxStudent = await request({
+        path: '/api/mail/outbox',
+        headers: { Authorization: `Bearer ${studentPortalToken}` }
+      });
+      assert.strictEqual(resMailOutboxStudent.statusCode, 403);
+      console.log('✓ RBAC Guard: GET /api/mail/outbox rejects unauthenticated (401) & non-admin (403)');
+
+      const resMailOutboxAdmin = await request({
+        path: '/api/mail/outbox',
+        headers: { Authorization: `Bearer ${superAdminToken}` }
+      });
+      assert.strictEqual(resMailOutboxAdmin.statusCode, 200);
+      assert.strictEqual(resMailOutboxAdmin.json.success, true);
+      const outbox = resMailOutboxAdmin.json.data;
+      assert.ok(outbox.some(m => m.template === 'welcome' && m.to === 'zeynep.workspace@student.edu.tr'));
+      assert.ok(outbox.some(m => m.template === 'application_submitted' && m.to === 'zeynep.workspace@student.edu.tr'));
+      assert.ok(outbox.some(m => m.template === 'application_status_update' && m.to === 'zeynep.workspace@student.edu.tr'));
+      assert.ok(outbox.some(m => m.template === 'test' && m.to === 'inbox@alumni.istanbul.edu.tr'));
+      console.log('✓ GET /api/mail/outbox (ADMIN): verified automated Welcome, Application, Status Update & Test emails');
+
+      // 17.6. Admin Panel Mail Test Console (/admin/mail, POST /admin/mail/test, POST /admin/mail/verify)
+      const resAdminMailForbidden = await request({
+        path: '/admin/mail',
+        headers: { Cookie: `auth_token=${studentPortalToken}` }
+      });
+      assert.strictEqual(resAdminMailForbidden.statusCode, 403);
+      console.log('✓ RBAC Guard: non-admin blocked from GET /admin/mail (403 Forbidden)');
+
+      const resAdminMailPage = await request({
+        path: '/admin/mail',
+        headers: { Cookie: `auth_token=${superAdminToken}` }
+      });
+      assert.strictEqual(resAdminMailPage.statusCode, 200);
+      assert.ok(resAdminMailPage.body.includes('Mailtrap &amp; Outbound Mail Test'));
+      assert.ok(resAdminMailPage.body.includes('Dispatch Test Email'));
+      console.log('✓ GET /admin/mail (ADMIN): renders Mailtrap Test Console view (200 OK)');
+
+      const resAdminMailSend = await request({
+        path: '/admin/mail/test',
+        method: 'POST',
+        headers: {
+          Cookie: `auth_token=${superAdminToken}`,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
+      }, 'to=admin.test%40istanbul.edu.tr&template=welcome&subject=Admin+Test&message=Hello+Mailtrap');
+      assert.strictEqual(resAdminMailSend.statusCode, 200);
+      assert.ok(resAdminMailSend.body.includes('admin.test@istanbul.edu.tr'));
+      console.log('✓ POST /admin/mail/test (ADMIN): dispatches test email from Admin Panel UI (200 OK)');
+
+      const resAdminMailVerify = await request({
+        path: '/admin/mail/verify',
+        method: 'POST',
+        headers: { Cookie: `auth_token=${superAdminToken}` }
+      });
+      assert.strictEqual(resAdminMailVerify.statusCode, 200);
+      assert.ok(resAdminMailVerify.body.includes('Mailtrap'));
+      console.log('✓ POST /admin/mail/verify (ADMIN): verifies SMTP connection from Admin Panel UI (200 OK)');
+
+      // 17.7. End-to-End Password Reset & Register Mail Flow
+      const resForgotPage = await request({ path: '/forgot-password' });
+      assert.strictEqual(resForgotPage.statusCode, 200);
+      assert.ok(resForgotPage.body.includes('Forgot Your Password?'));
+      console.log('✓ GET /forgot-password -> 200 HTML Password Recovery Page Rendered');
+
+      // Request password reset via API (dispatches password_reset email via MailService)
+      const resApiForgot = await request({
+        path: '/api/auth/forgot-password',
+        method: 'POST'
+      }, { email: 'zeynep.workspace@student.edu.tr' });
+      assert.strictEqual(resApiForgot.statusCode, 200);
+      assert.strictEqual(resApiForgot.json.success, true);
+      assert.strictEqual(resApiForgot.json.mailDispatched, true);
+      const resetToken = resApiForgot.json.testResetToken;
+      assert.ok(resetToken);
+      console.log('✓ POST /api/auth/forgot-password -> 200 JSON Reset token generated & email dispatched');
+
+      // GET /reset-password/:token renders valid reset form
+      const resResetPage = await request({ path: `/reset-password/${resetToken}` });
+      assert.strictEqual(resResetPage.statusCode, 200);
+      assert.ok(resResetPage.body.includes('zeynep.workspace@student.edu.tr'));
+      assert.ok(resResetPage.body.includes('Update Password'));
+      console.log('✓ GET /reset-password/:token -> 200 HTML Reset Password Form Rendered');
+
+      // POST /api/auth/reset-password updates password & sends password_changed email
+      const resApiReset = await request({
+        path: '/api/auth/reset-password',
+        method: 'POST'
+      }, {
+        token: resetToken,
+        password: 'NewSecurePassword2026',
+        confirm_password: 'NewSecurePassword2026'
+      });
+      assert.strictEqual(resApiReset.statusCode, 200);
+      assert.strictEqual(resApiReset.json.success, true);
+      assert.strictEqual(resApiReset.json.mailDispatched, true);
+      console.log('✓ POST /api/auth/reset-password -> 200 JSON Password updated & confirmation email dispatched');
+
+      // Single-use token check: reusing same token must fail with 400
+      const resResetReuse = await request({
+        path: '/api/auth/reset-password',
+        method: 'POST'
+      }, {
+        token: resetToken,
+        password: 'AnotherPassword123',
+        confirm_password: 'AnotherPassword123'
+      });
+      assert.strictEqual(resResetReuse.statusCode, 400);
+      console.log('✓ Security: reused password reset token rejected (400 Invalid Token)');
+
+      // Old password fails, new password succeeds on /api/auth/login
+      const resLoginOldPass = await request({
+        path: '/api/auth/login',
+        method: 'POST'
+      }, { email: 'zeynep.workspace@student.edu.tr', password: 'Password123' });
+      assert.strictEqual(resLoginOldPass.statusCode, 401);
+
+      const resLoginNewPass = await request({
+        path: '/api/auth/login',
+        method: 'POST'
+      }, { email: 'zeynep.workspace@student.edu.tr', password: 'NewSecurePassword2026' });
+      assert.strictEqual(resLoginNewPass.statusCode, 200);
+      assert.strictEqual(resLoginNewPass.json.success, true);
+      console.log('✓ Login verification: old password rejected (401) & new reset password accepted (200 OK)');
+
+      // Verify outbox contains welcome, password_reset, and password_changed emails for Zeynep
+      const resMailOutboxFinal = await request({
+        path: '/api/mail/outbox',
+        headers: { Authorization: `Bearer ${superAdminToken}` }
+      });
+      const finalOutbox = resMailOutboxFinal.json.data;
+      assert.ok(finalOutbox.some(m => m.template === 'welcome' && m.to === 'zeynep.workspace@student.edu.tr'));
+      assert.ok(finalOutbox.some(m => m.template === 'password_reset' && m.to === 'zeynep.workspace@student.edu.tr'));
+      assert.ok(finalOutbox.some(m => m.template === 'password_changed' && m.to === 'zeynep.workspace@student.edu.tr'));
+      console.log('✓ Outbox verified: Welcome (register), Password Reset & Password Changed emails all recorded');
+
+      // 18. Outbound External Integration — GitHub REST API Portfolio Enrichment
+      console.log('\n--- 18. Outbound External Integration (GitHub REST API) ---');
+
+      // 18.1. Combined Outbound Services Telemetry
+      const resIntStatus = await request({ path: '/api/integrations/status' });
+      assert.strictEqual(resIntStatus.statusCode, 200);
+      assert.strictEqual(resIntStatus.json.success, true);
+      assert.strictEqual(resIntStatus.json.data.mailing.provider, 'Mailtrap');
+      assert.strictEqual(resIntStatus.json.data.github.provider, 'GitHub REST API');
+      console.log('✓ GET /api/integrations/status -> 200 JSON Combined Mailtrap & GitHub telemetry');
+
+      // 18.2. GitHub Profile Lookup Validation & Enrichment
+      const resGhInvalid = await request({ path: '/api/integrations/github/invalid..username' });
+      assert.strictEqual(resGhInvalid.statusCode, 400);
+      console.log('✓ Validation: GET /api/integrations/github/:username rejects malformed username (400)');
+
+      const resGhLookup = await request({ path: '/api/integrations/github/ceydasenemyigit' });
+      assert.strictEqual(resGhLookup.statusCode, 200);
+      assert.strictEqual(resGhLookup.json.success, true);
+      assert.strictEqual(resGhLookup.json.data.username, 'ceydasenemyigit');
+      assert.ok(Array.isArray(resGhLookup.json.data.repositories));
+      assert.ok(resGhLookup.json.data.repositories.length >= 1);
+      console.log('✓ GET /api/integrations/github/:username -> 200 JSON GitHub profile & repositories returned');
+
+      // 18.3. Cache hit check on second lookup
+      const resGhCached = await request({ path: '/api/integrations/github/ceydasenemyigit' });
+      assert.strictEqual(resGhCached.statusCode, 200);
+      assert.strictEqual(resGhCached.json.data.source, 'cache');
+      console.log('✓ Caching: subsequent GitHub lookup served from TTL cache (source: cache)');
+
+      // 18.4. Link GitHub URL to alumni profile and verify enriched /api/integrations/users/:id/github & /users/:id
+      const resLinkGithub = await request({
+        path: '/api/me/profile',
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${alumniPortalToken}` }
+      }, {
+        current_company: 'GlobalCloud Inc',
+        github_url: 'https://github.com/ceydasenemyigit'
+      });
+      assert.strictEqual(resLinkGithub.statusCode, 200);
+
+      const resUserGithubApi = await request({ path: `/api/integrations/users/${alumniPortalUser.id}/github` });
+      assert.strictEqual(resUserGithubApi.statusCode, 200);
+      assert.strictEqual(resUserGithubApi.json.success, true);
+      assert.strictEqual(resUserGithubApi.json.data.github.username, 'ceydasenemyigit');
+      console.log('✓ GET /api/integrations/users/:id/github -> 200 JSON Enriched user portfolio from alumni_profiles.github_url');
+
+      const resUserShowEnriched = await request({ path: `/users/${alumniPortalUser.id}` });
+      assert.strictEqual(resUserShowEnriched.statusCode, 200);
+      assert.ok(resUserShowEnriched.body.includes('GitHub Engineering Portfolio'));
+      assert.ok(resUserShowEnriched.body.includes('@ceydasenemyigit'));
+      console.log('✓ GET /users/:id -> 200 HTML renders Live GitHub Engineering Portfolio card');
+
+      // 18.5. Admin Panel Integrations Hub (/admin/integrations & POST /admin/integrations/github)
+      const resAdminIntForbidden = await request({
+        path: '/admin/integrations',
+        headers: { Cookie: `auth_token=${studentPortalToken}` }
+      });
+      assert.strictEqual(resAdminIntForbidden.statusCode, 403);
+      console.log('✓ RBAC Guard: non-admin blocked from GET /admin/integrations (403 Forbidden)');
+
+      const resAdminIntPage = await request({
+        path: '/admin/integrations',
+        headers: { Cookie: `auth_token=${superAdminToken}` }
+      });
+      assert.strictEqual(resAdminIntPage.statusCode, 200);
+      assert.ok(resAdminIntPage.body.includes('GitHub API &amp; External Integrations'));
+      console.log('✓ GET /admin/integrations (ADMIN): renders External Integrations Hub (200 OK)');
+
+      const resAdminGhTest = await request({
+        path: '/admin/integrations/github',
+        method: 'POST',
+        headers: {
+          Cookie: `auth_token=${superAdminToken}`,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
+      }, 'username=https%3A%2F%2Fgithub.com%2Foctocat');
+      assert.strictEqual(resAdminGhTest.statusCode, 200);
+      assert.ok(resAdminGhTest.body.includes('@octocat'));
+      console.log('✓ POST /admin/integrations/github (ADMIN): fetches & renders GitHub portfolio preview (200 OK)');
+
+      console.log('\n🎉 ALL 155+ TESTS PASSED SUCCESSFULLY! MVC, APIs, Relations, N:M Action Table, Migrations, Seeders, Logger, Guardians, Registration, Password Reset, Log In, Log Out, Auth Middleware, Admin Panel, Dynamic Role Navigation, User-Specific Workspaces, Mailtrap Outbound Mailing & GitHub REST API Integration Verified.\n');
       server.close(() => process.exit(0));
     } catch (err) {
       console.error('\n❌ Test Failure:', err);

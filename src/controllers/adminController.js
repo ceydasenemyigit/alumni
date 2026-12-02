@@ -3,6 +3,8 @@ const jobPostingModel = require('../models/jobPostingModel');
 const applicationModel = require('../models/applicationModel');
 const announcementModel = require('../models/announcementModel');
 const { generateToken } = require('../middlewares/authMiddleware');
+const mailService = require('../services/mailService');
+const githubService = require('../services/githubService');
 
 /**
  * AdminController
@@ -578,4 +580,164 @@ exports.postDeleteAnnouncement = async (req, res) => {
   } catch (err) {
     res.status(500).render('error', { title: 'Delete Announcement Error', message: err.message });
   }
+};
+
+// --- 7. Outbound Mailing & Mailtrap Test Console ---
+
+// GET /admin/mail - Render Mailtrap diagnostics & test email console
+exports.getMailConsole = (req, res) => {
+  res.render('admin/mail', {
+    title: 'Mailtrap & Outbound Mail Test',
+    mailStatus: mailService.getStatus(),
+    outbox: mailService.getOutbox(),
+    verifyResult: null,
+    lastResult: null,
+    formData: {
+      to: (req.user && req.user.email) || 'test@alumni.istanbul.edu.tr',
+      template: 'test',
+      subject: 'Mailtrap Test — Istanbul University Alumni Portal',
+      message: 'This is a live test email dispatched from the Executive Admin Panel via Mailtrap.'
+    },
+    successMessage: req.query.msg || null,
+    errorMessage: req.query.error || null
+  });
+};
+
+// POST /admin/mail/test - Send test email from Admin Panel
+exports.postSendTestMail = async (req, res) => {
+  const { to, subject, message, template } = req.body || {};
+
+  try {
+    let result;
+    if (template === 'welcome') {
+      result = await mailService.sendWelcomeEmail({
+        email: to,
+        first_name: (req.user && req.user.first_name) || 'Admin',
+        last_name: (req.user && req.user.last_name) || 'Tester',
+        role: (req.user && req.user.role) || 'ADMIN',
+        department: (req.user && req.user.department) || 'Computer Engineering',
+        graduation_year: 2026
+      });
+    } else if (template === 'password_reset') {
+      result = await mailService.sendPasswordResetEmail({
+        user: {
+          email: to,
+          first_name: (req.user && req.user.first_name) || 'Admin',
+          last_name: (req.user && req.user.last_name) || 'Tester'
+        },
+        token: 'preview-demo-token-123456',
+        expiresInMinutes: 30
+      });
+    } else {
+      result = await mailService.sendTestEmail({ to, subject, message });
+    }
+
+    const successMsg = result && result.success
+      ? (result.mode === 'smtp'
+        ? `Email delivered to Mailtrap Sandbox for ${result.to} (Message ID: ${result.messageId}).`
+        : `Email simulated in Console Fallback mode for ${result.to} (configure MAIL_USER & MAIL_PASS in .env to deliver live to Mailtrap).`)
+      : null;
+
+    const errorMsg = result && !result.success
+      ? `Mailtrap delivery failed: ${result.error || 'Unknown SMTP error'}`
+      : null;
+
+    return res.status(result && result.success ? 200 : 502).render('admin/mail', {
+      title: 'Mailtrap & Outbound Mail Test',
+      mailStatus: mailService.getStatus(),
+      outbox: mailService.getOutbox(),
+      verifyResult: null,
+      lastResult: result,
+      formData: { to, subject, message, template: template || 'test' },
+      successMessage: successMsg,
+      errorMessage: errorMsg
+    });
+  } catch (err) {
+    return res.status(err.status || 400).render('admin/mail', {
+      title: 'Mailtrap & Outbound Mail Test',
+      mailStatus: mailService.getStatus(),
+      outbox: mailService.getOutbox(),
+      verifyResult: null,
+      lastResult: null,
+      formData: { to, subject, message, template: template || 'test' },
+      successMessage: null,
+      errorMessage: err.message
+    });
+  }
+};
+
+// POST /admin/mail/verify - Verify live SMTP handshake with Mailtrap
+exports.postVerifyMail = async (req, res) => {
+  const verifyResult = await mailService.verifyConnection();
+  return res.status(200).render('admin/mail', {
+    title: 'Mailtrap & Outbound Mail Test',
+    mailStatus: mailService.getStatus(),
+    outbox: mailService.getOutbox(),
+    verifyResult,
+    lastResult: null,
+    formData: {
+      to: (req.user && req.user.email) || 'test@alumni.istanbul.edu.tr',
+      template: 'test',
+      subject: 'Mailtrap Test — Istanbul University Alumni Portal',
+      message: 'This is a live test email dispatched from the Executive Admin Panel via Mailtrap.'
+    },
+    successMessage: verifyResult.verified ? verifyResult.message : null,
+    errorMessage: !verifyResult.verified ? (verifyResult.error || verifyResult.message) : null
+  });
+};
+
+// POST /admin/mail/outbox/clear - Clear in-memory outbound mail log
+exports.postClearMailOutbox = (req, res) => {
+  mailService.clearOutbox();
+  res.redirect('/admin/mail?msg=Outbound+mail+log+cleared');
+};
+
+// --- 8. Outbound External Integrations Console (GitHub REST API) ---
+
+// GET /admin/integrations - Render Integrations Hub (GitHub API + Mailtrap overview)
+exports.getIntegrationsConsole = (req, res) => {
+  res.render('admin/integrations', {
+    title: 'External Integrations — GitHub API & Services',
+    githubStatus: githubService.getStatus(),
+    mailStatus: mailService.getStatus(),
+    lookupResult: null,
+    usernameQuery: 'ceydasenemyigit',
+    successMessage: req.query.msg || null,
+    errorMessage: req.query.error || null
+  });
+};
+
+// POST /admin/integrations/github - Live lookup of any GitHub user/URL from Admin Panel
+exports.postTestGitHubLookup = async (req, res) => {
+  const usernameQuery = (req.body.username || '').trim();
+  const refresh = req.body.refresh === 'on';
+
+  try {
+    const lookupResult = await githubService.getProfile(usernameQuery, { bypassCache: refresh });
+    return res.status(200).render('admin/integrations', {
+      title: 'External Integrations — GitHub API & Services',
+      githubStatus: githubService.getStatus(),
+      mailStatus: mailService.getStatus(),
+      lookupResult,
+      usernameQuery,
+      successMessage: `Fetched GitHub portfolio for @${lookupResult.username} via ${lookupResult.source.toUpperCase()} source (${lookupResult.repositories.length} repos).`,
+      errorMessage: null
+    });
+  } catch (err) {
+    return res.status(err.status || 400).render('admin/integrations', {
+      title: 'External Integrations — GitHub API & Services',
+      githubStatus: githubService.getStatus(),
+      mailStatus: mailService.getStatus(),
+      lookupResult: null,
+      usernameQuery,
+      successMessage: null,
+      errorMessage: err.message
+    });
+  }
+};
+
+// POST /admin/integrations/github/clear-cache - Clear GitHub API response cache
+exports.postClearGitHubCache = (req, res) => {
+  githubService.clearCache();
+  res.redirect('/admin/integrations?msg=GitHub+API+cache+cleared');
 };

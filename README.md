@@ -23,6 +23,8 @@ The **Alumni Tracking System** is a web-based platform designed to maintain acad
 - 🎨 [**Brand Guidelines & Core Identity (`brand.md`)**](brand.md) — Brand philosophy, academic cap emblem architecture (`🎓`), Dark Slate & Cobalt visual hierarchy, and typography guidelines.
 - 🌸 [**Visual Design System (`design.md`)**](design.md) — Apple-grade full-bleed tile architecture, Pinky Rose & Velvet Plum palette, dual button grammars (`rounded.pill`), and responsive UI specifications.
 - 🔐 [**Authentication & Role Governance (`#auth`)**](#-authentication-authorization--user-workspaces-auth-subsystem) — Zero-dependency HMAC-SHA256 dual-channel tokenization, RBAC route guards (`requireRole`), Admin Control Panel, dynamic role navigation, and user-specific workspaces.
+- 🧱 [**Application Layers (`#layers`)**](#-application-layers) — End-to-end layered architecture spanning Presentation, Routing, Middleware, Controllers, Services, Models, Persistence, and Outbound Services.
+- 📧 [**Outbound Services — Mailing (`#out-services-mailing`)**](#-outbound-services--mailing) — Decoupled external email notification gateway, SMTP/API provider configuration, and domain event mail triggers.
 
 ---
 
@@ -79,9 +81,168 @@ The application is structured following the **Model-View-Controller (MVC)** soft
 
 ### 3. Controller Layer (`src/controllers/`)
 - Separated into dual controllers for each domain resource:
-  - **Web Controllers (`userController.js`, `announcementController.js`)**: Handle browser navigation, parse web forms, invoke models, and render EJS templates.
-  - **API Controllers (`apiUserController.js`, `apiAnnouncementController.js`)**: Handle RESTful JSON/Form requests, validate input, call model methods, and return standard JSON responses with HTTP status codes (200, 201, 400, 404).
+  - **Web Controllers (`userController.js`, `announcementController.js`, `jobController.js`, `applicationController.js`, `authController.js`, `adminController.js`, `portalController.js`)**: Handle browser navigation, parse web forms, invoke services/models, and render EJS templates.
+  - **API Controllers (`apiUserController.js`, `apiAnnouncementController.js`, `apiJobController.js`, `apiApplicationController.js`, `apiDepartmentController.js`)**: Handle RESTful JSON/Form requests, validate input, call model/service methods, and return standard JSON responses with HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
   - **`healthController.js`**: Provides real-time system diagnostics and health status metrics.
+
+---
+
+## 🧱 Application Layers
+
+Beyond classic MVC, the codebase is organized into **8 distinct architectural layers** enforcing strict separation of concerns, testability, and loose coupling between internal domain logic and external infrastructure:
+
+```mermaid
+flowchart TB
+    Client(["Web Browser / REST API Client"])
+
+    subgraph L1["1. Presentation & View Layer (views/, public/)"]
+        EJS["EJS Templates (Auth, Portal, Admin, Users, Jobs, Applications, Announcements)"]
+        Static["Static Assets (index.html, about.html, brand.html)"]
+    end
+
+    subgraph L2["2. Routing Layer (src/routes/)"]
+        WebRoutes["MVC Web Routes (/users, /jobs, /student, /alumni, /admin, /auth)"]
+        ApiRoutes["REST JSON API Routes (/api/users, /api/jobs, /api/me, /api/admin, /api/auth)"]
+    end
+
+    subgraph L3["3. Middleware & Security Layer (src/middlewares/, src/utils/)"]
+        Logger["loggerMiddleware (Request/Duration Console Log)"]
+        Session["sessionMiddleware (Cookie Hydration & Dynamic Nav)"]
+        AuthRBAC["authMiddleware & requireRole (HMAC-SHA256 + RBAC)"]
+        Guardians["notFoundGuardian (404) & errorGuardian (5xx -> logs/error.logs)"]
+    end
+
+    subgraph L4["4. Controller Layer (src/controllers/)"]
+        WebCtrl["Web Controllers (HTML Rendering & Redirects)"]
+        ApiCtrl["API Controllers (JSON Responses & Status Codes)"]
+    end
+
+    subgraph L5["5. Service & Business Logic Layer (src/services/)"]
+        DomainSvc["Domain Services (userService.js, Workflow Orchestration)"]
+        MailSvc["Outbound Mail Service Adapter (Mailing & Notifications)"]
+    end
+
+    subgraph L6["6. Data Access / Model Layer (src/models/)"]
+        Models["Domain Models (User, Department, AlumniProfile, Announcement, JobPosting, Application)"]
+    end
+
+    subgraph L7["7. Persistence & Infrastructure Layer (src/config/, src/database/, db/)"]
+        PG[("PostgreSQL 16 Pool + Migrations/Seeders")]
+        Mem[("In-Memory Fallback Store")]
+    end
+
+    subgraph L8["8. Outbound / External Services Layer"]
+        SMTP["Mailing Provider (SMTP / SendGrid / Resend / Mailtrap)"]
+        External["External Links & Specs (LinkedIn, GitHub, OpenAPI 3.0 Swagger)"]
+    end
+
+    Client --> L2
+    L2 --> L3
+    L3 --> L4
+    L4 --> L1
+    L4 --> L5
+    L4 --> L6
+    L5 --> L6
+    L5 --> L8
+    L6 --> L7
+```
+
+| # | Layer | Directory / Files | Responsibility |
+|---|---|---|---|
+| **1** | **Presentation / View Layer** | `views/`, `public/` | Renders server-side EJS templates (Student Portal, Alumni Workspace, Admin Panel, Directory, Job Board, Applications, Announcements, Auth) and static landing/brand pages using the Pinky Rose & Velvet Plum design system (`design.md`). |
+| **2** | **Routing Layer** | `src/routes/` | Maps HTTP verbs and URL paths to their corresponding Web or API controllers while attaching route-level guards (`authMiddleware`, `requireRole`). |
+| **3** | **Middleware & Security Layer** | `src/middlewares/`, `src/utils/` | Executes cross-cutting pipeline tasks: terminal request logging, session cookie hydration, dynamic role-based navigation injection (`navigation.js`), HMAC-SHA256 token validation, RBAC enforcement, and 404/5xx error guarding. |
+| **4** | **Controller Layer** | `src/controllers/` | Thin HTTP entry points that parse `req.params`, `req.query`, `req.body`, and `req.user`, delegate domain operations to Services/Models, and format HTML views, redirects, or JSON payloads. |
+| **5** | **Service / Business Logic Layer** | `src/services/` | Houses reusable domain rules, multi-entity workflows (e.g., `userService.js`), and outbound integration gateways so controllers stay thin and decoupled from third-party providers. |
+| **6** | **Data Access / Model Layer** | `src/models/` | Encapsulates parameterized SQL queries, schema validation, and relational helpers (`1:1`, `1:N`, `N:M`) with seamless PostgreSQL-to-in-memory fallback for zero-downtime local development and CI tests. |
+| **7** | **Persistence & Infrastructure Layer** | `src/config/`, `src/database/`, `db/`, `docker-compose.yml` | Manages the PostgreSQL 16 connection pool (`db.js`), transactional schema migrations (`migrator.js`), Factory & Seeder pipelines, and Docker container orchestration. |
+| **8** | **Outbound / External Services Layer** | External Gateways (Mailing / SMTP, APIs) | Isolates communication with external third-party systems—primarily the **Mailing Service** for transactional emails and campus broadcasts—behind replaceable adapters. |
+
+---
+
+## 📧 Outbound Services — Mailing
+
+To keep core HTTP request/response lifecycles fast, fault-tolerant, and provider-agnostic, external communication is isolated in an **Outbound Services** boundary. The primary outbound service in the Alumni Tracking System is the **Mailing Service**, responsible for transactional notifications and university-wide broadcasts.
+
+### Architectural Flow
+
+```mermaid
+sequenceDiagram
+    participant U as User (Student / Alumni / Admin)
+    participant C as Controller (Auth / Application / Admin)
+    participant M as Model / Database (PostgreSQL)
+    participant S as Outbound Mail Service (Adapter)
+    participant P as Mail Provider (SMTP / Resend / SendGrid / Mailtrap)
+
+    U->>C: Trigger Domain Event (e.g. Register / Apply / Status Change)
+    C->>M: Persist Domain Record
+    M-->>C: Record Committed
+    C->>S: dispatchEmail(template, recipient, payload) [Non-blocking]
+    alt Provider Configured (SMTP / API)
+        S->>P: Send Formatted HTML + Text Email
+        P-->>S: 250 OK / Message ID
+    else Local Dev / Test Fallback
+        S->>S: Log Email Payload to Console / Mailpit
+    end
+    C-->>U: Return Immediate HTTP Response (200 / 201 / 302)
+```
+
+### Design Principles
+- **Provider Abstraction (Adapter Pattern):** Controllers never depend directly on a specific vendor SDK. Switching between **Nodemailer (SMTP)**, **Resend**, **SendGrid**, **Amazon SES**, or **Mailtrap** only requires changing environment variables and the mail transport adapter.
+- **Non-Blocking & Fault-Tolerant Delivery:** Email dispatching runs asynchronously with graceful error handling (`try/catch` + logging to `logs/error.logs`) so an unreachable SMTP server never blocks user registration, job applications, or admin actions.
+- **Dual-Format Templates:** Every outbound message pairs a branded HTML layout (matching the system's Pinky Rose & Academic Cap visual identity) with a plain-text fallback for universal email client compatibility.
+
+### Domain Event Mail Triggers
+
+| Trigger Event | Initiating Route | Recipient | Email Purpose & Payload |
+|---|---|---|---|
+| **Account Registration** | `POST /register`, `POST /api/auth/register` | New Student / Alumnus | Welcome email with account summary, assigned role (`STUDENT` / `ALUMNI`), and link to `/dashboard`. |
+| **Password Recovery (Forgot Password)** | `POST /forgot-password`, `POST /api/auth/forgot-password` | Requesting User | Branded recovery email containing a single-use, 30-minute password reset link (`/reset-password/:token`). |
+| **Password Changed Confirmation** | `POST /reset-password/:token`, `POST /api/auth/reset-password` | Account Owner | Security confirmation email verifying the account password was updated. |
+| **Verification & Role Elevation** | `PATCH /api/admin/users/:id/verify`, `PATCH /api/admin/users/:id/role` | Target User | Account verification confirmation or notification of role update (`STUDENT` / `ALUMNI` / `ADMIN`). |
+| **Job Application Submitted** | `POST /applications`, `POST /api/applications` | Candidate (Student) | Submission receipt confirming target role, company, application ID, and link to `/my/applications`. |
+| **New Candidate Alert** | `POST /applications`, `POST /api/applications` | Hiring Alumnus (Job Poster) | Alert notifying the alumnus of a new applicant with quick link to `/alumni` candidate pipeline. |
+| **Application Status Updated** | `POST /alumni/applications/:id/status`, `PATCH /api/applications/:id/status` | Candidate (Student) | Real-time pipeline status notification (`REVIEWING`, `ACCEPTED`, `REJECTED`, `WITHDRAWN`). |
+| **Campus Announcement Broadcast** | `POST /announcements`, `POST /admin/announcements` | Subscribed Users / Department | Digest or broadcast notice for `Event`, `Career`, `Academic`, or `General` university announcements. |
+
+### Outbound Mailing Environment Configuration (`.env`)
+
+Add the following variables to `.env` when enabling live or sandboxed outbound email delivery:
+
+```env
+# Outbound Mailing Service Configuration
+MAIL_DRIVER=smtp                          # Options: smtp | resend | sendgrid | console
+MAIL_HOST=sandbox.smtp.mailtrap.io        # SMTP host (e.g., smtp.gmail.com, smtp.sendgrid.net, Mailtrap)
+MAIL_PORT=2525                            # 587 (STARTTLS), 465 (SSL/TLS), or 2525 (Mailtrap)
+MAIL_SECURE=false                         # true for port 465, false for STARTTLS/sandbox
+MAIL_USER=your_smtp_username
+MAIL_PASS=your_smtp_password
+MAIL_FROM_NAME="Istanbul University Alumni Portal"
+MAIL_FROM_ADDRESS=no-reply@alumni.istanbul.edu.tr
+```
+
+### Local Development & Testing Modes
+- **Console / Dry-Run Mode (`MAIL_DRIVER=console`)**: Prints recipient, subject, and preview payload directly to the terminal—ideal for offline development and automated `npm test` runs without sending real emails.
+- **Sandbox Testing (Mailtrap / Mailpit)**: Captures all outbound SMTP messages in a local or cloud inbox so HTML rendering, headers, and trigger flows can be visually inspected safely before production deployment.
+- **Diagnostic & Test Endpoints (`src/routes/apiMailRoutes.js`)**:
+  - `GET /api/mail/status` — Inspect active Mailtrap/SMTP config and mode (`smtp` vs `console`) without exposing passwords.
+  - `GET /api/mail/verify` — Run a live SMTP handshake check against Mailtrap.
+  - `POST /api/mail/test` — Send a branded test email (`{ "to": "test@example.com", "subject": "...", "message": "..." }`) straight to your Mailtrap Sandbox inbox.
+  - `GET /api/mail/outbox` — Inspect recent dispatched emails (`ADMIN` only).
+
+---
+
+## 🐙 Outbound Services — GitHub REST API (Portfolio Enrichment)
+
+As a second outbound external service, the Alumni Tracking System integrates directly with the **GitHub REST API (`https://api.github.com`)** via [`src/services/githubService.js`](src/services/githubService.js) using Node.js 20's native `fetch` (zero additional dependencies):
+
+- **Automatic Alumni Profile Enrichment:** When an alumnus saves their `github_url` in [`/profile`](views/portal/profile.ejs), viewing their profile page ([`/users/:id`](views/users/show.ejs)) automatically renders a live **GitHub Engineering Portfolio** card featuring their avatar, public repository count, followers, bio, and top 4 recently updated repositories.
+- **Built-In 5-Minute TTL Cache & Timeout Guard:** Protects against GitHub public rate limits (`60 req/hr` unauthenticated, or `5,000 req/hr` with optional `GITHUB_TOKEN` in `.env`) and gracefully degrades if offline.
+- **REST API Endpoints (`src/routes/apiIntegrationRoutes.js`):**
+  - `GET /api/integrations/status` — Combined telemetry for both Outbound Services (Mailtrap + GitHub REST API).
+  - `GET /api/integrations/github/:username` — Live GitHub profile & top repositories lookup (supports `?refresh=true`).
+  - `GET /api/integrations/users/:id/github` — Resolves a registered user's `alumni_profiles.github_url` and returns enriched GitHub portfolio JSON.
+- **Admin Panel Integrations Hub ([`/admin/integrations`](views/admin/integrations.ejs)):** Enables admins to test any GitHub username/URL live, inspect rate-limit tiers and cache entries, and clear the TTL cache.
 
 ---
 
@@ -329,6 +490,10 @@ alumni/
 │   ├── utils/                        # SHARED UTILITIES
 │   │   └── navigation.js             # Role-aware dynamic menu & badge resolver
 │   │
+│   ├── services/                     # SERVICE & BUSINESS LOGIC LAYER (Internal & Outbound)
+│   │   ├── userService.js            # User business rules, validation & in-memory service
+│   │   └── mailService.js            # Outbound Mailtrap / SMTP adapter (Nodemailer)
+│   │
 │   ├── models/                       # [M] MODEL LAYER (PostgreSQL + In-Memory Fallback)
 │   │   ├── index.js                  # Central registry & relationship definitions
 │   │   ├── userModel.js              # User model with CRUD & relational helpers
@@ -351,6 +516,7 @@ alumni/
 │   │   ├── authController.js         # Web & API Controller for /register, /login, /logout
 │   │   ├── adminController.js        # Executive Admin Controller & role claim / elevation
 │   │   ├── portalController.js       # Dedicated Student, Alumni & Telemetry portal controller
+│   │   ├── apiMailController.js      # API Controller for Mailtrap status, verify & test email
 │   │   └── healthController.js       # System health check controller
 │   │
 │   ├── routes/                       # ROUTING LAYER
@@ -369,6 +535,7 @@ alumni/
 │   │   ├── apiAdminRoutes.js         # Maps /api/admin/* telemetry & mutation API
 │   │   ├── portalRoutes.js           # Maps /dashboard, /student, /alumni, /my/*, /profile
 │   │   ├── apiPortalRoutes.js        # Maps /api/me/* user telemetry REST API
+│   │   ├── apiMailRoutes.js          # Maps /api/mail/* Mailtrap diagnostics & test routes
 │   │   └── healthRoutes.js           # Maps /api/health to healthController
 │   │
 │   └── docs/                         # DOCUMENTATION & SPECS
@@ -382,7 +549,9 @@ alumni/
     │
     ├── auth/                         # Authentication view templates
     │   ├── register.ejs              # Account creation form (Student / Alumni)
-    │   └── login.ejs                 # Credential sign-in form with redirect support
+    │   ├── login.ejs                 # Credential sign-in form with redirect support
+    │   ├── forgot-password.ejs       # Password recovery email request form
+    │   └── reset-password.ejs        # Single-use token password update form
     │
     ├── admin/                        # Executive Admin view templates
     │   ├── index.ejs                 # Administrative dashboard & domain KPI summary
@@ -390,6 +559,7 @@ alumni/
     │   ├── jobs.ejs                  # Job posting moderation & status toggle
     │   ├── applications.ejs          # Cross-entity candidate pipeline reviewer
     │   ├── announcements.ejs         # Campus broadcast publisher
+    │   ├── mail.ejs                  # Mailtrap test email console & outbound mail log
     │   └── claim.ejs                 # One-click Admin role elevation portal
     │
     ├── portal/                       # Role-specific user workspaces
@@ -586,6 +756,12 @@ Handled by `apiDepartmentController.js`:
 | `POST` | `/api/auth/login` | Authenticate credentials and receive Bearer token | Public | JSON |
 | `POST` | `/api/auth/logout` | Terminate API session | Authenticated | JSON |
 | `GET` | `/api/auth/me` | Fetch active authenticated identity payload | Authenticated | JSON |
+| `GET` | `/forgot-password` | Render password recovery form | Public | HTML |
+| `POST` | `/forgot-password` | Generate single-use token & send reset link via Mailtrap | Public | Form / HTML |
+| `GET` | `/reset-password/:token` | Render new password form for valid token | Public (Token) | HTML |
+| `POST` | `/reset-password/:token` | Update password & send security confirmation email | Public (Token) | Form / Redirect |
+| `POST` | `/api/auth/forgot-password` | Trigger password reset email via REST API | Public | JSON |
+| `POST` | `/api/auth/reset-password` | Update password with token via REST API | Public (Token) | JSON |
 
 ### 12. User Workspaces & Personal Portals (`/dashboard`, `/student`, `/alumni`, `/my/*`, `/profile`, `/api/me/*`)
 
@@ -624,6 +800,9 @@ Handled by `apiDepartmentController.js`:
 | `PATCH` | `/api/admin/applications/:id/status` | Transition application pipeline stage | `ADMIN` | JSON |
 | `DELETE` | `/api/admin/applications/:id` | Remove application record | `ADMIN` | JSON |
 | `GET` | `/admin/announcements` | Campus announcements publisher and manager | `ADMIN` | HTML |
+| `GET` | `/admin/mail` | Mailtrap test email console, SMTP verifier & outbox log | `ADMIN` | HTML |
+| `POST` | `/admin/mail/test` | Dispatch custom or welcome test email from Admin Panel | `ADMIN` | Form / HTML |
+| `POST` | `/admin/mail/verify` | Verify live SMTP handshake with Mailtrap | `ADMIN` | Form / HTML |
 
 ---
 

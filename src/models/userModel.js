@@ -97,6 +97,66 @@ class UserModel {
     return stored === plainPassword;
   }
 
+  async updatePassword(id, newPassword) {
+    const numId = parseInt(id, 10);
+    if (isNaN(numId)) {
+      const err = new Error('Geçersiz kullanıcı ID formatı.');
+      err.status = 400;
+      throw err;
+    }
+
+    const cleanPassword = String(newPassword || '').trim();
+    if (cleanPassword.length < 6) {
+      const err = new Error('Password must be at least 6 characters long.');
+      err.status = 400;
+      throw err;
+    }
+
+    if (numId === 99) {
+      this.adminUser.password = cleanPassword;
+      this.adminUser.updated_at = new Date().toISOString();
+      return this.adminUser;
+    }
+
+    try {
+      const res = await db.query(
+        `UPDATE users
+         SET password_hash = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2
+         RETURNING id, email, password_hash, first_name, last_name, role, department_name, graduation_year, is_verified, created_at, updated_at;`,
+        [cleanPassword, numId]
+      );
+
+      if (res.rowCount === 0) {
+        const err = new Error(`ID ${numId} olan kullanıcı bulunamadı.`);
+        err.status = 404;
+        throw err;
+      }
+
+      const updated = this.formatUserRow(res.rows[0]);
+      const idx = this.users.findIndex(u => u.id === numId);
+      if (idx !== -1) this.users[idx] = { ...this.users[idx], password: cleanPassword, updated_at: updated.updated_at };
+      return updated;
+    } catch (dbErr) {
+      if (dbErr.status) throw dbErr;
+
+      // In-memory fallback
+      const index = this.users.findIndex(u => u.id === numId);
+      if (index === -1) {
+        const err = new Error(`ID ${numId} olan kullanıcı bulunamadı.`);
+        err.status = 404;
+        throw err;
+      }
+
+      this.users[index] = {
+        ...this.users[index],
+        password: cleanPassword,
+        updated_at: new Date().toISOString()
+      };
+      return this.users[index];
+    }
+  }
+
   // --- CRUD: READ ---
 
   async findAll(query = {}) {
@@ -174,7 +234,7 @@ class UserModel {
 
     try {
       const res = await db.query(
-        `SELECT id, email, first_name, last_name, role, department_name, graduation_year, is_verified, created_at, updated_at
+        `SELECT id, email, password_hash, first_name, last_name, role, department_name, graduation_year, is_verified, created_at, updated_at
          FROM users WHERE LOWER(email) = $1`,
         [clean]
       );

@@ -69,13 +69,57 @@
       <form action="/users/<%= user.id %>/delete" method="POST" onsubmit="return confirm('Permanently delete <%= user.first_name %> <%= user.last_name %>?');">
         <button type="submit" class="btn btn-danger">Delete Profile Record</button>
       </form>
-      <div style="display: flex; gap: 10px;">
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
         <a href="/api/users/<%= user.id %>" class="btn btn-utility" target="_blank">Raw JSON Endpoint</a>
         <a href="/api/users/<%= user.id %>/relations" class="btn btn-utility" target="_blank">Relations API</a>
         <a href="/users" class="btn btn-pill btn-pill-primary btn-sm">All Profiles &rarr;</a>
       </div>
     </div>
   </div>
+
+  <% if (typeof githubData !== 'undefined' && githubData && githubData.profile) { %>
+    <!-- Live GitHub Engineering Portfolio Card (Outbound Service Enrichment) -->
+    <div class="card" style="box-shadow: var(--shadow-apple); padding: 26px; margin-bottom: 24px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
+        <div style="display: flex; align-items: center; gap: 14px;">
+          <img src="<%= githubData.profile.avatar_url %>" alt="<%= githubData.profile.login %>" style="width: 52px; height: 52px; border-radius: 9999px; border: 2px solid rgba(244, 63, 94, 0.45); object-fit: cover;">
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h3 style="color: white; font-size: 1.15rem; font-weight: 800;">GitHub Engineering Portfolio</h3>
+              <span class="badge" style="background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 0.7rem; text-transform: uppercase;">
+                <%= githubData.source %> API
+              </span>
+            </div>
+            <div style="font-size: 0.84rem; color: var(--text-muted);">
+              @<%= githubData.profile.login %><% if (githubData.profile.bio) { %> &bull; <%= githubData.profile.bio %><% } %>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <span style="font-size: 0.82rem; color: var(--text-muted);"><strong style="color: white;"><%= githubData.profile.public_repos %></strong> Repos</span>
+          <span style="font-size: 0.82rem; color: var(--text-muted);"><strong style="color: white;"><%= githubData.profile.followers %></strong> Followers</span>
+          <a href="<%= githubData.profile.html_url %>" target="_blank" class="btn btn-utility btn-sm">Open GitHub &rarr;</a>
+        </div>
+      </div>
+
+      <% if (githubData.repositories && githubData.repositories.length > 0) { %>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;">
+          <% githubData.repositories.forEach(repo => { %>
+            <a href="<%= repo.html_url %>" target="_blank" style="display: block; text-decoration: none; background: rgba(20, 12, 23, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 14px;">
+              <div style="font-weight: 700; color: white; font-size: 0.92rem; margin-bottom: 4px;"><%= repo.name %></div>
+              <div style="font-size: 0.78rem; color: var(--text-soft); margin-bottom: 10px; min-height: 32px;">
+                <%= repo.description || 'Public GitHub repository' %>
+              </div>
+              <div style="display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--text-muted);">
+                <span style="color: var(--primary-on-dark); font-weight: 600;"><%= repo.language %></span>
+                <span>⭐ <%= repo.stargazers_count %> &bull; 🍴 <%= repo.forks_count %></span>
+              </div>
+            </a>
+          <% }) %>
+        </div>
+      <% } %>
+    </div>
+  <% } %>
 </div>
 
 <%- include('../partials/footer') %>

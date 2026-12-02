@@ -23,7 +23,14 @@
   <% if (typeof registered !== 'undefined' && registered) { %>
     <div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; padding: 14px 18px; border-radius: 12px; margin-bottom: 24px; font-size: 0.9rem; display: flex; align-items: center; gap: 10px;">
       <span>🎉</span>
-      <span>Your account was created successfully! Please sign in below.</span>
+      <span>Your account was created successfully and a welcome email has been sent! Please sign in below.</span>
+    </div>
+  <% } %>
+
+  <% if (typeof password_reset !== 'undefined' && password_reset) { %>
+    <div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; padding: 14px 18px; border-radius: 12px; margin-bottom: 24px; font-size: 0.9rem; display: flex; align-items: center; gap: 10px;">
+      <span>🔑</span>
+      <span>Your password has been updated successfully! Sign in below with your new password.</span>
     </div>
   <% } %>
 
@@ -55,7 +62,7 @@
       <div class="form-group" style="margin-bottom: 24px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
           <label class="form-label" for="loginPassword" style="margin-bottom: 0;">Password</label>
-          <a href="#" style="font-size: 0.8rem; color: var(--primary-on-dark); text-decoration: none;">Forgot password?</a>
+          <a href="/forgot-password" style="font-size: 0.8rem; color: var(--primary-on-dark); text-decoration: none;">Forgot password?</a>
         </div>
         <div style="position: relative;">
           <input

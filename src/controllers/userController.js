@@ -1,4 +1,6 @@
 const userModel = require('../models/userModel');
+const alumniProfileModel = require('../models/alumniProfileModel');
+const githubService = require('../services/githubService');
 
 /**
  * UserController - Handles server-side rendered HTML views for Users
@@ -55,9 +57,18 @@ exports.show = async (req, res) => {
         message: `User with ID #${req.params.id} does not exist.`
       });
     }
+
+    const alumniProfile = await alumniProfileModel.findByUserId(user.id).catch(() => null);
+    let githubData = null;
+    if (alumniProfile && alumniProfile.github_url) {
+      githubData = await githubService.getProfile(alumniProfile.github_url).catch(() => null);
+    }
+
     res.render('users/show', {
       title: `${user.first_name} ${user.last_name}`,
-      user
+      user,
+      alumniProfile,
+      githubData
     });
   } catch (err) {
     res.status(500).render('error', {

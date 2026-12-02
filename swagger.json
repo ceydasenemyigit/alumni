@@ -45,6 +45,14 @@
       "description": "Role-specific workspaces for Students and Alumni plus authenticated user telemetry APIs (/api/me)"
     },
     {
+      "name": "Outbound Services (Mailing / Mailtrap)",
+      "description": "Mailtrap SMTP configuration diagnostics, handshake verification, test email dispatch, and admin outbox inspection"
+    },
+    {
+      "name": "Outbound Services (GitHub API Integration)",
+      "description": "Live GitHub REST API portfolio enrichment for alumni profiles with TTL caching and telemetry"
+    },
+    {
       "name": "System",
       "description": "Health checks and system diagnostics"
     },
@@ -54,6 +62,175 @@
     }
   ],
   "paths": {
+    "/api/mail/status": {
+      "get": {
+        "tags": ["Outbound Services (Mailing / Mailtrap)"],
+        "summary": "Get Mailtrap / SMTP Configuration Status",
+        "description": "Returns active mail driver, host, port, delivery mode (smtp or console), and outbox count without exposing credentials.",
+        "responses": {
+          "200": { "description": "Mail service configuration status" }
+        }
+      }
+    },
+    "/api/integrations/status": {
+      "get": {
+        "tags": ["Outbound Services (GitHub API Integration)"],
+        "summary": "Get Combined Outbound Services Telemetry",
+        "description": "Returns live telemetry for both Mailtrap Mailing Service and GitHub REST API integration.",
+        "responses": {
+          "200": { "description": "Combined outbound services status" }
+        }
+      }
+    },
+    "/api/integrations/github/{username}": {
+      "get": {
+        "tags": ["Outbound Services (GitHub API Integration)"],
+        "summary": "Fetch Live GitHub Developer Profile & Repositories",
+        "description": "Queries GitHub REST API (api.github.com) with 5-minute TTL caching and returns developer stats plus top public repositories.",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "example": "ceydasenemyigit" }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean" },
+            "description": "Set to true to bypass the 5-minute TTL cache"
+          }
+        ],
+        "responses": {
+          "200": { "description": "GitHub profile and repositories payload" },
+          "400": { "description": "Invalid GitHub username format" },
+          "404": { "description": "GitHub user not found" }
+        }
+      }
+    },
+    "/api/integrations/users/{id}/github": {
+      "get": {
+        "tags": ["Outbound Services (GitHub API Integration)"],
+        "summary": "Enrich Registered Alumnus with Live GitHub Portfolio",
+        "description": "Resolves the user's alumni_profiles.github_url and returns live GitHub profile telemetry and top repositories.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Enriched user GitHub portfolio" },
+          "404": { "description": "User not found or GitHub URL not linked" }
+        }
+      }
+    },
+    "/api/mail/verify": {
+      "get": {
+        "tags": ["Outbound Services (Mailing / Mailtrap)"],
+        "summary": "Verify Mailtrap SMTP Handshake",
+        "description": "Tests live SMTP connectivity against Mailtrap when credentials are configured in .env.",
+        "responses": {
+          "200": { "description": "SMTP verification result" }
+        }
+      }
+    },
+    "/api/mail/test": {
+      "post": {
+        "tags": ["Outbound Services (Mailing / Mailtrap)"],
+        "summary": "Send Test Email via Mailtrap",
+        "description": "Dispatches a branded test email through Mailtrap Sandbox (or console fallback when unconfigured).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["to"],
+                "properties": {
+                  "to": { "type": "string", "format": "email", "example": "student@istanbul.edu.tr" },
+                  "subject": { "type": "string", "example": "Mailtrap Test Email" },
+                  "message": { "type": "string", "example": "Hello from Alumni Tracking System!" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Test email dispatched" },
+          "400": { "description": "Missing or invalid recipient email" },
+          "502": { "description": "SMTP transport error" }
+        }
+      }
+    },
+    "/api/mail/outbox": {
+      "get": {
+        "tags": ["Outbound Services (Mailing / Mailtrap)"],
+        "summary": "Inspect Recent Outbound Emails (Admin Only)",
+        "description": "Returns recent email dispatch metadata recorded by MailService. Requires ADMIN role.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "List of recent dispatched emails" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden - requires ADMIN role" }
+        }
+      }
+    },
+    "/api/auth/forgot-password": {
+      "post": {
+        "tags": ["Authentication & Onboarding"],
+        "summary": "Request Password Reset Email (JSON API)",
+        "description": "Generates a single-use 30-minute recovery token and dispatches a Password Reset email via Mailtrap.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Reset email dispatched if account exists" },
+          "400": { "description": "Invalid email format" }
+        }
+      }
+    },
+    "/api/auth/reset-password": {
+      "post": {
+        "tags": ["Authentication & Onboarding"],
+        "summary": "Reset Account Password with Token (JSON API)",
+        "description": "Validates single-use recovery token, updates user password, and sends a security confirmation email via Mailtrap.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["token", "password"],
+                "properties": {
+                  "token": { "type": "string" },
+                  "password": { "type": "string", "minLength": 6 },
+                  "confirm_password": { "type": "string", "minLength": 6 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Password updated successfully" },
+          "400": { "description": "Invalid/expired token or validation error" }
+        }
+      }
+    },
     "/dashboard": {
       "get": {
         "tags": ["User Workspaces & Portals"],

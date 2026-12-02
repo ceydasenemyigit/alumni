@@ -1,6 +1,7 @@
 const applicationModel = require('../models/applicationModel');
 const userModel = require('../models/userModel');
 const jobPostingModel = require('../models/jobPostingModel');
+const mailService = require('../services/mailService');
 
 /**
  * ApplicationController - Web/MVC Controller for Applications (Server-Rendered Views)
@@ -82,7 +83,21 @@ exports.newForm = async (req, res) => {
 // 3. POST /applications - Create application from form
 exports.create = async (req, res) => {
   try {
-    await applicationModel.create(req.body);
+    const newApp = await applicationModel.create(req.body);
+
+    // Non-blocking confirmation & candidate alert emails via Mailtrap
+    Promise.all([
+      userModel.findById(newApp.user_id).catch(() => null),
+      jobPostingModel.findById(newApp.job_posting_id).catch(() => null)
+    ]).then(async ([applicant, job]) => {
+      const poster = job && job.posted_by_user_id
+        ? await userModel.findById(job.posted_by_user_id).catch(() => null)
+        : null;
+      return mailService.sendApplicationSubmittedEmail({ applicant, job, application: newApp, poster });
+    }).catch((mailErr) => {
+      console.warn('Application email warning:', mailErr.message);
+    });
+
     res.redirect('/applications');
   } catch (error) {
     const [users, jobs] = await Promise.all([

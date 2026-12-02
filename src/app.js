@@ -21,6 +21,8 @@ const adminRoutes = require('./routes/adminRoutes');
 const apiAdminRoutes = require('./routes/apiAdminRoutes');
 const portalRoutes = require('./routes/portalRoutes');
 const apiPortalRoutes = require('./routes/apiPortalRoutes');
+const apiMailRoutes = require('./routes/apiMailRoutes');
+const apiIntegrationRoutes = require('./routes/apiIntegrationRoutes');
 
 const {
   loggerMiddleware,
@@ -72,6 +74,8 @@ app.use('/api/announcements', apiAnnouncementRoutes);
 app.use('/api/jobs', apiJobRoutes);
 app.use('/api/applications', apiApplicationRoutes);
 app.use('/api/departments', apiDepartmentRoutes);
+app.use('/api/mail', apiMailRoutes);
+app.use('/api/integrations', apiIntegrationRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api', apiAuthRoutes);
 

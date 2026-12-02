@@ -3,6 +3,7 @@ const jobPostingModel = require('../models/jobPostingModel');
 const applicationModel = require('../models/applicationModel');
 const alumniProfileModel = require('../models/alumniProfileModel');
 const departmentModel = require('../models/departmentModel');
+const mailService = require('../services/mailService');
 
 /**
  * PortalController
@@ -245,6 +246,12 @@ exports.postUpdateCandidateStatus = async (req, res) => {
     }
 
     await applicationModel.updateStatus(id, cleanStatus);
+
+    // Non-blocking candidate status notification via Mailtrap
+    userModel.findById(app.user_id)
+      .then((applicant) => mailService.sendApplicationStatusEmail({ applicant, job, application: app, status: cleanStatus }))
+      .catch((mailErr) => console.warn('Candidate status email warning:', mailErr.message));
+
     res.redirect('/alumni?msg=Candidate+application+status+updated+to+' + cleanStatus);
   } catch (err) {
     res.status(500).render('error', { title: 'Update Candidate Status Error', message: err.message });

@@ -4,6 +4,9 @@
  */
 
 const applicationModel = require('../models/applicationModel');
+const userModel = require('../models/userModel');
+const jobPostingModel = require('../models/jobPostingModel');
+const mailService = require('../services/mailService');
 
 // 1. GET /api/applications - List all applications with optional filtering
 exports.getAll = async (req, res) => {
@@ -114,6 +117,19 @@ exports.create = async (req, res) => {
     const payload = { ...req.query, ...req.body };
     const newApp = await applicationModel.create(payload);
 
+    // Non-blocking confirmation & candidate alert emails via Mailtrap
+    Promise.all([
+      userModel.findById(newApp.user_id).catch(() => null),
+      jobPostingModel.findById(newApp.job_posting_id).catch(() => null)
+    ]).then(async ([applicant, job]) => {
+      const poster = job && job.posted_by_user_id
+        ? await userModel.findById(job.posted_by_user_id).catch(() => null)
+        : null;
+      return mailService.sendApplicationSubmittedEmail({ applicant, job, application: newApp, poster });
+    }).catch((mailErr) => {
+      console.warn('Application email warning:', mailErr.message);
+    });
+
     return res.status(201).json({
       success: true,
       message: 'Başvuru başarıyla iletildi.',
@@ -208,6 +224,17 @@ exports.updateStatus = async (req, res) => {
 
   try {
     const updated = await applicationModel.update(id, { status });
+
+    // Non-blocking status change notification via Mailtrap
+    Promise.all([
+      userModel.findById(updated.user_id).catch(() => null),
+      jobPostingModel.findById(updated.job_posting_id).catch(() => null)
+    ]).then(([applicant, job]) =>
+      mailService.sendApplicationStatusEmail({ applicant, job, application: updated, status: updated.status })
+    ).catch((mailErr) => {
+      console.warn('Application status email warning:', mailErr.message);
+    });
+
     return res.status(200).json({
       success: true,
       message: `Başvuru durumu güncellendi: ${updated.status}`,

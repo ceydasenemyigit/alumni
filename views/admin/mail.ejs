@@ -1,0 +1,204 @@
+<%- include('../partials/header') %>
+
+<!-- Admin Mail Test Header -->
+<div class="page-header" style="margin-bottom: 24px;">
+  <div>
+    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+      <a href="/admin" style="color: var(--primary-on-dark); text-decoration: none; font-size: 0.85rem;">&larr; Admin Dashboard</a>
+      <span style="color: var(--text-soft);">&bull;</span>
+      <span class="badge badge-admin" style="font-size: 0.72rem; padding: 2px 10px;">OUTBOUND SERVICE</span>
+    </div>
+    <h1 class="page-title">Mailtrap &amp; Outbound Mail Test</h1>
+    <p class="page-subtitle">Verify Mailtrap SMTP connectivity, send branded test emails, and inspect recent outbound notifications.</p>
+  </div>
+  <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <form action="/admin/mail/verify" method="POST" style="display: inline;">
+      <button type="submit" class="btn btn-utility btn-sm">🔌 Verify SMTP Connection</button>
+    </form>
+    <a href="/api/mail/status" target="_blank" class="btn btn-utility btn-sm">📊 JSON Status</a>
+  </div>
+</div>
+
+<% if (typeof successMessage !== 'undefined' && successMessage) { %>
+  <div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; padding: 14px 18px; border-radius: 12px; margin-bottom: 24px; font-size: 0.9rem; display: flex; align-items: center; gap: 10px;">
+    <span>✓</span>
+    <span><%= successMessage %></span>
+  </div>
+<% } %>
+
+<% if (typeof errorMessage !== 'undefined' && errorMessage) { %>
+  <div style="background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(244, 63, 94, 0.45); color: #fda4af; padding: 14px 18px; border-radius: 12px; margin-bottom: 24px; font-size: 0.9rem; display: flex; align-items: center; gap: 10px;">
+    <span>⚠️</span>
+    <span><%= errorMessage %></span>
+  </div>
+<% } %>
+
+<!-- 4 Mail Service Status KPI Cards -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px;">
+  <div class="card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <span class="stat-label">Provider</span>
+      <span>📧</span>
+    </div>
+    <div style="font-size: 1.35rem; font-weight: 800; color: white;"><%= mailStatus.provider %></div>
+    <div style="font-size: 0.78rem; color: var(--text-soft); font-family: 'JetBrains Mono', monospace; margin-top: 4px;">
+      <%= mailStatus.host %>:<%= mailStatus.port %>
+    </div>
+  </div>
+
+  <div class="card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <span class="stat-label">Delivery Mode</span>
+      <span>⚡</span>
+    </div>
+    <% if (mailStatus.mode === 'smtp') { %>
+      <div style="font-size: 1.25rem; font-weight: 800; color: #6ee7b7;">SMTP LIVE</div>
+      <div style="font-size: 0.78rem; color: var(--text-soft); margin-top: 4px;">Delivering directly to Mailtrap Sandbox</div>
+    <% } else { %>
+      <div style="font-size: 1.25rem; font-weight: 800; color: #fde047;">CONSOLE FALLBACK</div>
+      <div style="font-size: 0.78rem; color: var(--text-soft); margin-top: 4px;">Set <code>MAIL_USER</code> &amp; <code>MAIL_PASS</code> in <code>.env</code></div>
+    <% } %>
+  </div>
+
+  <div class="card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <span class="stat-label">Sender Identity</span>
+      <span>🪪</span>
+    </div>
+    <div style="font-size: 0.92rem; font-weight: 700; color: white; word-break: break-word;"><%= mailStatus.from %></div>
+    <div style="font-size: 0.78rem; color: var(--text-soft); margin-top: 6px;">
+      TLS Secure: <strong><%= mailStatus.secure ? 'Yes' : 'STARTTLS / Sandbox' %></strong>
+    </div>
+  </div>
+
+  <div class="card" style="padding: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <span class="stat-label">Dispatched Logs</span>
+      <span>📬</span>
+    </div>
+    <div class="stat-value" style="margin: 2px 0;"><%= outbox.length %></div>
+    <div style="font-size: 0.78rem; color: var(--text-soft);">Recent outbound notifications captured</div>
+  </div>
+</div>
+
+<!-- Send Test Email Form -->
+<div class="card" style="padding: 26px; margin-bottom: 28px; box-shadow: var(--shadow-apple);">
+  <h3 style="color: white; font-size: 1.15rem; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
+    <span>✉️</span> Dispatch Test Email
+  </h3>
+  <p style="color: var(--text-muted); font-size: 0.84rem; margin-bottom: 20px;">
+    Test your Mailtrap Sandbox integration by sending a custom test message or previewing the Welcome Onboarding template.
+  </p>
+
+  <form action="/admin/mail/test" method="POST">
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px;">
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="mailTo">Recipient Email Address</label>
+        <input type="email" id="mailTo" name="to" required value="<%= formData.to || '' %>" placeholder="student@istanbul.edu.tr" class="form-control">
+      </div>
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="mailTemplate">Template Preset</label>
+        <select id="mailTemplate" name="template" class="form-control">
+          <option value="test" <%= formData.template === 'test' ? 'selected' : '' %>>Custom Test Email</option>
+          <option value="welcome" <%= formData.template === 'welcome' ? 'selected' : '' %>>Welcome Onboarding Email (Register)</option>
+          <option value="password_reset" <%= formData.template === 'password_reset' ? 'selected' : '' %>>Password Reset Recovery Email</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 16px;">
+      <label class="form-label" for="mailSubject">Subject Line</label>
+      <input type="text" id="mailSubject" name="subject" value="<%= formData.subject || '' %>" placeholder="Mailtrap Test — Istanbul University Alumni Portal" class="form-control">
+    </div>
+
+    <div class="form-group" style="margin-bottom: 20px;">
+      <label class="form-label" for="mailMessage">Message Content</label>
+      <textarea id="mailMessage" name="message" rows="3" placeholder="Enter your test email content..." class="form-control"><%= formData.message || '' %></textarea>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <button type="submit" class="btn btn-pill-primary btn-sm" style="padding: 10px 22px; font-weight: 700;">
+        🚀 Send Test Email
+      </button>
+      <span style="font-size: 0.8rem; color: var(--text-soft);">
+        Target host: <code><%= mailStatus.host %>:<%= mailStatus.port %></code>
+      </span>
+    </div>
+  </form>
+</div>
+
+<!-- Outbound Mail Log / Outbox Table -->
+<div class="card" style="padding: 24px;">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+    <div>
+      <h3 style="color: white; font-size: 1.15rem; font-weight: 700;">
+        Recent Outbound Mail Log (<%= outbox.length %>)
+      </h3>
+      <p style="color: var(--text-muted); font-size: 0.82rem;">Real-time audit trail of Welcome, Application, Status Update, and Test emails.</p>
+    </div>
+    <% if (outbox.length > 0) { %>
+      <form action="/admin/mail/outbox/clear" method="POST" style="display: inline;">
+        <button type="submit" class="btn btn-utility btn-sm" style="color: #fda4af;">🗑️ Clear Log</button>
+      </form>
+    <% } %>
+  </div>
+
+  <% if (outbox.length === 0) { %>
+    <div style="text-align: center; padding: 36px 20px; background: rgba(20, 12, 23, 0.45); border-radius: 12px; border: 1px dashed rgba(244, 63, 94, 0.25);">
+      <div style="font-size: 2rem; margin-bottom: 8px;">📭</div>
+      <div style="color: white; font-weight: 700; margin-bottom: 4px;">No Outbound Emails Yet</div>
+      <p style="color: var(--text-muted); font-size: 0.85rem;">Use the form above to dispatch your first test email to Mailtrap.</p>
+    </div>
+  <% } else { %>
+    <div style="overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.86rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.08); text-align: left; color: var(--text-soft);">
+            <th style="padding: 10px 12px;">Status</th>
+            <th style="padding: 10px 12px;">Recipient</th>
+            <th style="padding: 10px 12px;">Subject &amp; Template</th>
+            <th style="padding: 10px 12px;">Mode</th>
+            <th style="padding: 10px 12px;">Message ID</th>
+            <th style="padding: 10px 12px; text-align: right;">Timestamp</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% outbox.forEach(item => { %>
+            <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.04);">
+              <td style="padding: 12px;">
+                <% if (item.status === 'SENT') { %>
+                  <span class="badge" style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7;">SENT</span>
+                <% } else if (item.status === 'SIMULATED') { %>
+                  <span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #fde047;">SIMULATED</span>
+                <% } else { %>
+                  <span class="badge" style="background: rgba(244, 63, 94, 0.2); color: #fda4af;">FAILED</span>
+                <% } %>
+              </td>
+              <td style="padding: 12px; font-weight: 600; color: white;"><%= item.to %></td>
+              <td style="padding: 12px;">
+                <div style="color: white; font-weight: 600;"><%= item.subject %></div>
+                <div style="font-size: 0.75rem; color: var(--text-soft);">
+                  template: <code><%= item.template || 'custom' %></code>
+                  <% if (item.error) { %>
+                    &bull; <span style="color: #fda4af;"><%= item.error %></span>
+                  <% } %>
+                </div>
+              </td>
+              <td style="padding: 12px; font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase;">
+                <%= item.mode %>
+              </td>
+              <td style="padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: var(--text-soft);">
+                <%= item.messageId || '—' %>
+              </td>
+              <td style="padding: 12px; text-align: right; font-size: 0.78rem; color: var(--text-muted); white-space: nowrap;">
+                <%= new Date(item.sentAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) %>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+
+<%- include('../partials/footer') %>

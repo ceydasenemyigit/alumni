@@ -29,6 +29,7 @@
     "express": "^5.2.1",
     "method-override": "^3.0.0",
     "multer": "^2.4.0",
+    "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "swagger-ui-express": "^5.0.1"
   }
